@@ -126,3 +126,13 @@ O arraste inverso evita clonagem integral do projeto a cada quadro, usa taxa mod
 **Limite:** junção no interior da barra é tratada como articulável para outras barras, mas o segmento que a hospeda continua rigidamente íntegro. Não é uma dobradiça que permita dobrar a própria barra ao meio (o que exigiria dividi-la em dois elos).
 
 O botão **↖ Selecionar** agora permanece na bancada para retornar ao modo de teste sem procurar o menu. Também há um teste direto de arraste do pivô interno, e a exclusão do componente que hospeda um pivô preserva o nó como articulação livre para as barras restantes.
+
+## V22 · Arraste de pontos e duplicação de conjuntos mecânicos
+
+**Arraste sem bolinha fantasma:** o comando Testar (V) atua sobre o pivô físico resolvido. O indicador que seguia o cursor mesmo com a junta parada foi removido. A nova rotina usa tentativas geométricas diretas, seguido de metas intermediárias quando o cursor está fora da região admissível. Salva a última posição alcançada para evitar que o mecanismo volte sozinho após soltar. O status da bancada diferencia movimento aceito, limite de curso e ponto bloqueado. **Apoios fixos ou montagens realmente super-restringidas ainda não poderão se mover**; isso é uma limitação cinemática, não um controle de arraste.
+
+**Copiar e colar:** Ctrl+C copia a seleção de barras, pivôs, engrenagens, guias e subconjuntos; Ctrl+V cola uma nova cópia deslocada. IDs são recriados; comprimentos, posições relativas, juntas e vínculos *internos ao fragmento copiado* permanecem. Vínculos com peças não copiadas não são importados automaticamente. Shift+clique acrescenta peças à seleção (até 80), Ctrl+A seleciona todas as peças do editor. O histórico permite Ctrl+Z para desfazer colagens. Os botões ⧉ Copiar e ▤ Colar ficam junto à bancada.
+
+**Colar conectado:** selecione o ponto de conexão de destino depois de copiar uma barra ou módulo e use Ctrl+Shift+V (ou botão ⊕). O primeiro pivô da cópia é substituído pelo ponto selecionado, preservando o comprimento das barras e criando uma sequência articulada real. Esta é a operação recomendada para repetir módulos de uma porta sanfonada. Após colar, selecione a nova extremidade e repita Ctrl+Shift+V. A área de transferência é interna à aba do editor, não à área de transferência de textos do sistema.
+
+Como antes, o KINÉTIKA é um estudo cinemático plano. Os mecanismos fabricados exigem verificação das interferências 3D, resistência, fixação, tolerâncias e curso.

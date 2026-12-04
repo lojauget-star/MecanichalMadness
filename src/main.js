@@ -9,6 +9,8 @@ import {planMotionSweep,capturePose,summarizeMotionSweep,sampleSeverity} from '.
 import {suggestLocalPlan,modelSummary,appendCrossRacks,normalizeAdvisorPlan} from './design-assistant.js';
 import {functionalIntent,auditWallTableAssembly} from './functional-design.js';
 import {attachPivot,attachedPivotPosition,detachPivotsFrom} from './attached-pivot.js';
+import {copyMechanism,pasteMechanism} from './clipboard.js';
+import {driveMechanism} from './drag-solver.js';
 import {appendCustomAssembly} from './assembly-builder.js';
 // KINÉTIKA V13 | Juntas em todos os vértices, orientação preservada e cotas de barras traváveis.
 const $=id=>document.getElementById(id);
@@ -24,6 +26,7 @@ let geometryReport=null, geometryLastCheck=0, geometryOverlayVisible=true;
 function inspectGeometry(force=false){const now=performance.now();if(force||!geometryReport||now-geometryLastCheck>80){geometryReport=analyzeGeometry(M);geometryLastCheck=now}return geometryReport}
 let lastSolveInfo={status:'initial',maxResidual:0,iterations:0};
 let M,sel=null,multi=[],tool='select',pending=null,pendingPort=null,hoverPort=null,drag=null,manualDrive=null,snapCandidate=null,pointer={x:0,y:0},playing=false,t=0,speed=1,maxResidual=0,toastTimer=0;
+let editorClipboard=null,pasteCount=0;
 let cam={x:0,y:0,scale:1.5},view={x:-300,y:-220,w:600,h:440};
 const serial=()=>({nodes:[],bars:[],gears:[],mates:[],racks:[],aligns:[],pinLinks:[],pointLinks:[],nodeLinks:[],designFeatures:[],next:1,name:'Projeto sem título',scissor:null,scissors:[]});
 const idFor=pre=>pre+(M.next++);
@@ -613,20 +616,51 @@ function sceneSVG(){
       s+=`<circle cx="${p.x}" cy="${p.y}" r="${rr}" fill="#ffb85b" fill-opacity=".12" stroke="#ffcd7a" stroke-width="${1.8/cam.scale}" stroke-dasharray="${3/cam.scale} ${3/cam.scale}" pointer-events="none"/><text x="${p.x+rr}" y="${p.y-rr}" font-size="${12/cam.scale}" fill="#ffdb9f" pointer-events="none">△</text>`;
     }
   }
-  if(drag?.kind?.startsWith('ik')&&inverseGhost){
-   const r=inverseGhost,show=r.goal&&r.actual&&Math.hypot(r.goal.x-r.actual.x,r.goal.y-r.actual.y)>5;
-   if(show){s+=`<line x1="${r.actual.x}" y1="${r.actual.y}" x2="${r.goal.x}" y2="${r.goal.y}" stroke="#f4c57c" stroke-width="${1.5/cam.scale}" stroke-dasharray="${5/cam.scale} ${4/cam.scale}" opacity=".65" pointer-events="none"/><circle cx="${r.goal.x}" cy="${r.goal.y}" r="${10/cam.scale}" fill="none" stroke="#f5c782" stroke-width="${1.5/cam.scale}" stroke-dasharray="${3/cam.scale} ${3/cam.scale}" pointer-events="none"/>`;}
- }
  if(multi.length){for(const item of multi){const pos=entityPosition(item);if(pos)s+=`<circle cx="${pos.x}" cy="${pos.y}" r="${20/cam.scale+4}" stroke="#f7bf76" stroke-width="2.5" fill="none" pointer-events="none"/>`}}
   if(pending){const first=pending.id,kind=pending.kind;let p0=kind==='object'?entityPosition(pending):kind==='gear'?node(gear(first)?.node):kind==='rack'?node(rack(first)?.node):node(first);if(p0){s+=`<line x1="${p0.x}" y1="${p0.y}" x2="${pointer.x}" y2="${pointer.y}" stroke="#f6c17f" stroke-width="2" stroke-dasharray="8 5" pointer-events="none"/><circle cx="${p0.x}" cy="${p0.y}" r="13" fill="none" stroke="#f6c17f" stroke-width="2" pointer-events="none"/>`}}
   return s;
 }
 function render(){inspectGeometry();stage.innerHTML=sceneSVG();const safetyBadge=$('geometryBadge');if(safetyBadge){const d=geometryReport;safetyBadge.textContent=d.collisions.length?'⚠ '+d.collisions.length+' INTERFERÊNCIA(S)':d.singularities.length?'△ '+d.singularities.length+' POSIÇÃO(ÕES) CRÍTICA(S)':'◇ SEM INTERFERÊNCIA DETECTADA';safetyBadge.classList.toggle('geometry-danger',d.collisions.length>0);safetyBadge.classList.toggle('geometry-caution',!d.collisions.length&&d.singularities.length>0);safetyBadge.title='Análise 2D aproximada; abra Geometria para detalhes.';}const solverBadge=$('solverBadge');if(solverBadge){const ok=lastSolveInfo.ok&&maxResidual<.55;solverBadge.textContent=ok?'◇ SOLUCIONADOR · OK':'◇ RESTRIÇÕES · VERIFICAR';solverBadge.classList.toggle('solver-warning',!ok);solverBadge.title='V9: restrições globais prioritárias; arraste inverso por meta suave. Erro máximo: '+fmt(maxResidual,2)+' mm';if(drag?.kind?.startsWith('ik')&&inverseDragInfo){solverBadge.textContent=inverseDragInfo.blocked?'◇ MOVIMENTO BLOQUEADO':inverseDragInfo.limitReached?'◇ LIMITE DE CURSO':'◇ ARRASTE INVERSO · OK';solverBadge.classList.toggle('solver-warning',inverseDragInfo.blocked);}}if($('numJoints'))$('numJoints').textContent=jointCount();if($('jointBadge'))$('jointBadge').textContent=pendingPort?'SEGUNDO PONTO':'◉ '+jointCount()+' JUNTA(S)';$('numNodes').textContent=M.nodes.length;$('numBars').textContent=M.bars.length;$('numGears').textContent=M.gears.length;$('residual').textContent=fmt(maxResidual,1)+' mm';$('residual').style.color=maxResidual>1?'#f58b85':'#cceae1'}
 function select(type,id,keepMulti=false){sel=type?{type,id}:null;if(!keepMulti)multi=[];renderProperties();render()}
+function copySelectedMechanism(){
+ const selection=multi.length?multi:sel?[sel]:[];
+ const fragment=copyMechanism(M,selection);
+ if(!fragment){toast('Selecione uma barra, ponto ou peça antes de copiar.',true);return false}
+ editorClipboard=fragment;pasteCount=0;
+ toast('⧉ Copiado: '+fragment.bars.length+' barra(s), '+fragment.nodes.length+' pivô(s). Ctrl+V duplica; Ctrl+Shift+V une a um pivô selecionado.');
+ return true;
+}
+function pasteSelectedMechanism(linked=false){
+ if(!editorClipboard){toast('Primeiro selecione e copie um mecanismo usando Ctrl+C ou o botão Copiar.',true);return false}
+ const target=linked&&sel?.type==='node'&&!multi.length?sel.id:null;
+ if(linked&&!target){toast('Para Colar conectado, selecione primeiro um pivô existente.',true);return false}
+ const before=JSON.stringify(M),offset=48*(pasteCount+1);
+ try{
+  const result=pasteMechanism(M,editorClipboard,linked?{linkNodeId:target}:{dx:offset,dy:offset*.55});
+  stablePose=null;manualDrive=null;pendingPort=null;pending=null;
+  solve(125);
+  if(!Number.isFinite(maxResidual)||maxResidual>1.5)throw Error('A cópia ficou incompatível com as restrições. Nenhuma alteração foi mantida.');
+  stablePose=getPose();sel=result.selected;multi=[];pasteCount++;
+  renderProperties();render();commitChange();
+  toast(linked?'⊕ Módulo duplicado e articulado ao pivô escolhido.':'⧉ Cópia inserida com novas juntas e medidas preservadas.');
+  return true;
+ }catch(e){M=JSON.parse(before);stablePose=getPose();renderProperties();render();toast('Não foi possível colar: '+e.message,true);return false}
+}
+function selectAllMechanism(){
+ multi=[
+  ...M.bars.filter(b=>!scissorForBar(b.id)).map(b=>({type:'bar',id:b.id})),
+  ...M.gears.map(g=>({type:'gear',id:g.id})),
+  ...M.racks.map(r=>({type:'rack',id:r.id})),
+  ...(M.scissors||[]).map(s=>({type:'scissor',id:s.id})),
+  ...M.nodes.filter(n=>!M.bars.some(b=>b.a===n.id||b.b===n.id)&&!M.gears.some(g=>g.node===n.id)&&!M.racks.some(r=>r.node===n.id)&&!scissorForNode(n.id)).map(n=>({type:'node',id:n.id}))
+ ];
+ if(multi.length){sel=multi[multi.length-1];renderProperties();render();toast(multi.length+' peças selecionadas. Ctrl+C copia o conjunto.')}
+ else toast('Não há peças para selecionar.');
+}
 function optRow(label,id,val,step='1',kind='number',min=''){return `<label class="field"><span>${label}</span><input data-prop="${id}" type="${kind}" ${kind==='number'?`step="${step}"`:''} ${min!==''?`min="${min}"`:''} value="${str(val)}"></label>`}
 function checkRow(label,id,value){return `<label class="field"><span>${label}</span><input type="checkbox" data-prop="${id}" ${value?'checked':''}></label>`}
 function toolButtons(deleteAllowed=true){return `<div class="prop-btns">${deleteAllowed?'<button class="btn warn mini" data-act="delete">✕ Excluir</button>':''}<button class="btn mini" data-act="fit">⊡ Enquadrar</button></div>`}
-function renderProperties(){const p=$('properties'),h=$('inspectorTitle'),sub=$('inspectorSubtitle');if(multi.length===2){h.textContent='Alinhar dois objetos';sub.textContent='A primeira seleção é a referência; o segundo objeto será reposicionado, preservando seu conjunto conectado.';p.innerHTML='<div class="multi-objects">1º: '+multi[0].type+' '+multi[0].id+'<br>2º: '+multi[1].type+' '+multi[1].id+'<div class="prop-btns"><button class="btn mini primary" data-act="alignSelectionX">║ Alinhar X</button><button class="btn mini primary" data-act="alignSelectionY">═ Alinhar Y</button></div></div>';return}if(!sel){h.textContent='Propriedades';sub.textContent='Selecione um componente para modificar seus parâmetros.';p.innerHTML='<div class="placeholder">Clique em um pivô, barra, roda ou cremalheira para editar suas propriedades.<br><br>Para criar uma barra, clique em dois pontos.</div>';return}
+function renderProperties(){const p=$('properties'),h=$('inspectorTitle'),sub=$('inspectorSubtitle');if(multi.length>2){h.textContent=multi.length+' peças selecionadas';sub.textContent='Copie o conjunto selecionado preservando barras e juntas internas.';p.innerHTML='<div class="prop-group"><div class="prop-title">Montagem selecionada</div><div class="tips">Shift + clique acrescenta ou remove peças. Ctrl+C copia todas; Ctrl+V cola com deslocamento. Ctrl+Shift+V cola conectado a um pivô selecionado.</div><div class="prop-btns"><button class="btn mini primary" data-act="copySelection">⧉ Copiar conjunto</button><button class="btn mini" data-act="clearMulti">Limpar seleção</button></div></div>';return}if(multi.length===2){h.textContent='Alinhar dois objetos';sub.textContent='A primeira seleção é a referência; o segundo objeto será reposicionado, preservando seu conjunto conectado.';p.innerHTML='<div class="multi-objects">1º: '+multi[0].type+' '+multi[0].id+'<br>2º: '+multi[1].type+' '+multi[1].id+'<div class="prop-btns"><button class="btn mini primary" data-act="alignSelectionX">║ Alinhar X</button><button class="btn mini primary" data-act="alignSelectionY">═ Alinhar Y</button></div></div>';return}if(!sel){h.textContent='Propriedades';sub.textContent='Selecione um componente para modificar seus parâmetros.';p.innerHTML='<div class="placeholder">Clique em um pivô, barra, roda ou cremalheira para editar suas propriedades.<br><br>Para criar uma barra, clique em dois pontos.</div>';return}
   let html='',item=null;
   if(sel.type==='guide'){item=node(sel.id);if(!item?.slider){select(null);return;}const g=item.slider;
     h.textContent='Guia linear '+item.id.toUpperCase();sub.textContent='Trilho reposicionável com cursor prismático; arraste a linha para mover o conjunto.';
@@ -809,7 +843,7 @@ function onDown(e){
      const sg=groupForTarget(sel);multi.push(sg?{type:'scissor',id:sg.id}:sel);
    }
    const pos=multi.findIndex(o=>o.type===picked.type&&o.id===picked.id);
-   if(pos>=0)multi.splice(pos,1);else if(multi.length<2)multi.push(picked);else multi=[multi[1],picked];
+   if(pos>=0)multi.splice(pos,1);else if(multi.length<80)multi.push(picked);else toast('Limite de 80 elementos na seleção múltipla.',true);
    sel=picked;renderProperties();render();return;
  }
  if(!picked){if(!e.shiftKey)select(null);drag={kind:'pan',start:{x:e.clientX,y:e.clientY},origin:{x:cam.x,y:cam.y}};stage.setPointerCapture(e.pointerId);stage.classList.add('dragging');return}
@@ -833,7 +867,7 @@ function onDown(e){
    if(kind==='rack-anchor'&&tool==='select'){drag={kind:'rackAnchor',id:r.id,start:p,origin:r.anchorX||0}}
    else if(tool==='rotate'||handle){drag={kind:'rackRotate',id:r.id,offset:rad(n.slider.angle)-(Math.atan2(p.y-n.y,p.x-n.x)+Math.PI/2)}}
    else if(tool==='move'){drag={kind:'assemblyMove',target:{type:'rack',id:r.id},start:p,previous:p}}
-   else drag={kind:'ikNode',id:n.id,start:p,origin:{x:n.x,y:n.y},rackId:r.id};
+   else drag={kind:'rack',id:r.id,start:p,origin:rackQ(r)};
  }else if(picked.type==='gear'){
    const g=gear(picked.id),center=node(g.node),pointerAngle=Math.atan2(p.y-center.y,p.x-center.x);
    select('gear',g.id);
@@ -894,47 +928,31 @@ function finishManual(){
 }
 // V9: resolver uma cadeia puxando QUALQUER pivô, e não apenas pelo elemento motor.
 // Metas suaves deixam a posição fora do alcance sobre o limite admissível do mecanismo.
+// Arraste físico: só o ponto resolvido muda de posição, sem bolinha/ghost móvel.
+// Metas inalcançáveis preservam o comprimento de barras e retornam diagnóstico.
 function runInverseGoal(request){
- const goals=new Map(),fixed=new Map();
- if(request.kind==='gear')goals.set(`${request.id}.angle`,request.angle);
- else{goals.set(`${request.id}.x`,request.x);goals.set(`${request.id}.y`,request.y)}
- // Ao arrastar o acionamento do pantógrafo isolado, manter orientação e base.
- // A abertura permanece variável; para grupos conectados, o acoplamento a outras
- // estruturas determina a posição pela equação de coincidência.
- if(request.scissorId){const g=scissor(request.scissorId);
-   if(g){fixed.set(`${g.id}.angle`,rad(g.angle));if(!scissorJointCount(g)){fixed.set(`${g.id}.x`,g.x);fixed.set(`${g.id}.y`,g.y)}}
+ const pins=new Map();
+ if(request.scissorId){
+  const group=scissor(request.scissorId);
+  if(group){pins.set(group.id+'.angle',rad(group.angle));
+   if(!scissorJointCount(group)){pins.set(group.id+'.x',group.x);pins.set(group.id+'.y',group.y);}
+  }
  }
- const backup=getPose();
- const solveTo=(target,weight,iterations,damping)=>solveConstraints(M,{pins:fixed,goals:target,goalWeight:weight,iterations,maxVariables:210,goalTolerance:.45,acceptResidual:.22,strict:true,damping});
- let result=solveTo(goals,request.kind==='gear'?.25:.038,24,1e-8),partial=false;
- if(!result.ok){restorePose(backup);result=solveTo(goals,request.kind==='gear'?.07:.008,28,1e-9)}
- if(!result.ok){
-   // Meta inalcançável ou próxima da singularidade: avanço incremental admissível.
-   // O inverso volta a responder quando o cursor retorna a uma posição possível.
-   for(const alpha of [.6,.3,.12]){
-     restorePose(backup);
-     const reduced=new Map([...goals].map(([key,destination])=>{
-       const dotAt=key.lastIndexOf('.'),id=key.slice(0,dotAt),axis=key.slice(dotAt+1);
-       const initial=axis==='angle'?backup.gears.find(g=>g.id===id)?.angle:backup.nodes.find(n=>n.id===id)?.[axis];
-       return [key,Number.isFinite(initial)?initial+(destination-initial)*alpha:destination];
-     }));
-     const r=solveTo(reduced,request.kind==='gear'?.12:.018,20,1e-8);
-     if(r.ok){result=r;partial=true;break}
-   }
+ const result=driveMechanism(M,request,{pins});
+ inverseDragInfo=result;
+ inverseGhost=null;
+ if(result.ok){
+  lastSolveInfo={...result,ok:true};
+  maxResidual=result.maxResidual||0;
+  stablePose=getPose(); // manter a última posição válida ao soltar; não voltar ao estado anterior
  }
- if(!result.ok){restorePose(backup);inverseDragInfo={...result,blocked:true,limitReached:true};}
- else inverseDragInfo={...result,blocked:false,limitReached:partial||!!result.limitReached};
- if(result.ok){lastSolveInfo=result;maxResidual=result.maxResidual;}
- if(request.kind==='node'){
-   const at=node(request.id);inverseGhost={goal:{x:request.x,y:request.y},actual:at?{x:at.x,y:at.y}:null};
- }else inverseGhost=null;
  render();
 }
 function onMove(e){
  const p=ptOf(e);pointer=p;
  $('coordBadge').textContent='X '+fmt(p.x,0)+' · Y '+fmt(p.y,0)+' mm';
  if(!drag){if(tool==='joint'||tool==='unlink'){const next=closestPort(p,22/cam.scale,pendingPort);if((hoverPort?portId(hoverPort):null)!==(next?portId(next):null)){hoverPort=next;render()}}else if(pending)render();return}
- if(drag.kind==='ikNode'||drag.kind==='ikGear'){const now=performance.now();if(now-lastInverseFrame<22)return;lastInverseFrame=now}
+ if(drag.kind==='ikNode'||drag.kind==='ikGear'){const now=performance.now();if(now-lastInverseFrame<16)return;lastInverseFrame=now}
  if(drag.kind==='ikNode'){
    const goal={x:drag.origin.x+p.x-drag.start.x,y:drag.origin.y+p.y-drag.start.y};
    runInverseGoal({kind:'node',id:drag.id,x:goal.x,y:goal.y,scissorId:drag.scissorId});
@@ -1336,6 +1354,9 @@ $('stepBtn').onclick=()=>{playing=false;updatePlay();t+=.05;solve(120);render();
 $('speedControl').oninput=e=>{speed=Number(e.target.value);$('speedText').textContent=speed.toFixed(1)+'×'};
 $('zoomIn').onclick=()=>{cam.scale=clamp(cam.scale*1.2,.3,4.5);render()};$('zoomOut').onclick=()=>{cam.scale=clamp(cam.scale/1.2,.3,4.5);render()};$('fitBtn').onclick=fit;
 $('quickSelect')?.addEventListener('click',()=>setTool('select'));
+$('copySelBtn')?.addEventListener('click',()=>copySelectedMechanism());
+$('pasteSelBtn')?.addEventListener('click',()=>pasteSelectedMechanism(false));
+$('pasteLinkedBtn')?.addEventListener('click',()=>pasteSelectedMechanism(true));
 $('paletteToggle')?.addEventListener('click',()=>{
  const expanded=$('palette').classList.toggle('expanded');
  $('paletteToggle').setAttribute('aria-expanded',String(expanded));
@@ -1354,6 +1375,8 @@ $('properties').addEventListener('click',e=>{let act=e.target.closest('[data-act
    const n=node(sel.id);if(n?.follower){n.follower=null;stablePose=null;solve(100);renderProperties();render();commitChange();toast('Pivô desprendido; as barras conectadas permanecem.')}
    return;
  }
+ if(act.dataset.act==='copySelection'){copySelectedMechanism();return}
+ if(act.dataset.act==='clearMulti'){multi=[];renderProperties();render();return}
  if(act.dataset.act==='fit')fit();
  if(act.dataset.act==='detachJoint'||act.dataset.act==='detachPoint'){detachJoint(act.dataset.linkId);commitChange()}
  if(act.dataset.act==='moveGuide'&&sel?.type==='guide'){setTool('move');toast('Arraste o trilho para movimentar a guia e a montagem conectada.')}
@@ -1361,7 +1384,16 @@ $('properties').addEventListener('click',e=>{let act=e.target.closest('[data-act
  if(['draftBar','lockBar'].includes(act.dataset.act)&&sel?.type==='bar'){
    const b=bar(sel.id);if(b){if(act.dataset.act==='draftBar'){b.dimensionMode='draft';toast('✎ Dimensionamento ativado: experimente até definir a cota.')}else{const a=node(b.a),z=node(b.b);b.length=dist(a,z);b.dimensionMode='locked';toast('🔒 Comprimento fixado em '+fmt(b.length,2)+' mm. Simulações não podem alterá-lo.')}solve(120);render();renderProperties();commitChange()}
  }if(act.dataset.act==='detachPoint'){removePointLink(act.dataset.linkId)}if(['anchorStart','anchorCenter','anchorEnd'].includes(act.dataset.act)&&sel?.type==='rack'){const r=rack(sel.id);const pos=act.dataset.act==='anchorStart'?-r.length/2+6:act.dataset.act==='anchorEnd'?r.length/2-6:0;setRackAnchor(r,pos);solve(120);renderProperties();render();}if(act.dataset.act==='unlinkPin'){const l=sel?.type==='rack'?rackLink(sel.id):sel?.type==='scissor'?scissorLink(sel.id):null;if(l){detachPinLink(l.id);solve(100);renderProperties();render();}}if(act.dataset.act==='alignSelectionX')useTwoSelection('x');if(act.dataset.act==='alignSelectionY')useTwoSelection('y');if(act.dataset.act==='delete'&&sel)deleteItem(sel.type,sel.id);if(act.dataset.act==='disconnectRack'&&sel?.type==='rack'){disconnectRack(rack(sel.id));solve();renderProperties();render();toast('Cremalheira desconectada; permanece orientável.')}if(act.dataset.act==='stopMotor'){M.gears.forEach(g=>g.baseAngle=g.angle);removeMotors();playing=false;t=0;updatePlay();solve();render();renderProperties();toast('Acionamento removido.')}if(['motor','spring'].includes(act.dataset.act)&&sel){let obj=sel.type==='node'?node(sel.id):sel.type==='bar'?bar(sel.id):gear(sel.id);if(obj&&makeMotor(sel.type,obj,act.dataset.act))renderProperties()}if(act.dataset.act==='eccentric'&&sel?.type==='gear'){let nn=addFollower(gear(sel.id));select('node',nn.id);solve()}});
-window.addEventListener('keydown',e=>{if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(e.shiftKey)redoProject();else undoProject();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redoProject();return}if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;if(document.querySelector('.modal-back.show')){if(e.key==='Escape')document.querySelectorAll('.modal-back').forEach(m=>m.classList.remove('show'));return}if(e.key==='Escape'){pending=null;pendingPort=null;setTool('select')}if(e.key===' '){e.preventDefault();$('playBtn').click()}if(e.key==='Delete'||e.key==='Backspace'){if(sel){deleteItem(sel.type,sel.id);commitChange()}}const keys={u:'unlink',j:'joint',v:'select',g:'move',r:'rotate',p:'node',f:'fixed',b:'bar',s:'slider',m:'motor',h:'hinge'};if(keys[e.key.toLowerCase()])setTool(keys[e.key.toLowerCase()])});
+window.addEventListener('keydown',e=>{
+ if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
+ if(document.querySelector('.modal-back.show')){if(e.key==='Escape')document.querySelectorAll('.modal-back').forEach(m=>m.classList.remove('show'));return}
+ if(e.ctrlKey||e.metaKey){
+  const k=e.key.toLowerCase();
+  if(k==='c'){e.preventDefault();copySelectedMechanism();return}
+  if(k==='v'){e.preventDefault();pasteSelectedMechanism(e.shiftKey);return}
+  if(k==='a'){e.preventDefault();selectAllMechanism();return}
+ }
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(e.shiftKey)redoProject();else undoProject();return}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'){e.preventDefault();redoProject();return}if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;if(document.querySelector('.modal-back.show')){if(e.key==='Escape')document.querySelectorAll('.modal-back').forEach(m=>m.classList.remove('show'));return}if(e.key==='Escape'){pending=null;pendingPort=null;setTool('select')}if(e.key===' '){e.preventDefault();$('playBtn').click()}if(e.key==='Delete'||e.key==='Backspace'){if(sel){deleteItem(sel.type,sel.id);commitChange()}}const keys={u:'unlink',j:'joint',v:'select',g:'move',r:'rotate',p:'node',f:'fixed',b:'bar',s:'slider',m:'motor',h:'hinge'};if(keys[e.key.toLowerCase()])setTool(keys[e.key.toLowerCase()])});
 let previous=0;function tick(ms){if(!previous)previous=ms;const dt=clamp((ms-previous)/1000,0,.05);previous=ms;if(playing){t+=dt*speed;solve();render();updateTime()}requestAnimationFrame(tick)}
 new ResizeObserver(()=>render()).observe(stage);
 goPreset('rackdual');select('rack',M.racks[1].id);

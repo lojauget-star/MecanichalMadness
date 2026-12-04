@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#f6f5f1">
-<title>KINÉTIKA — Mechanical Atelier · V21</title>
+<title>KINÉTIKA — Mechanical Atelier · V22</title>
 <meta name="description" content="Ateliê de engenharia cinemática. Crie, conecte e simule barras, engrenagens, cremalheiras, polias e pantógrafos diretamente no navegador.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -65,7 +65,7 @@
   <div class="stage-wrap" id="stageWrap">
     <svg class="stage mode-select" id="stage" role="img" aria-label="Editor mecânico interativo em duas dimensões. Arraste para manipular as peças." xmlns="http://www.w3.org/2000/svg"></svg>
     <div class="stage-top"><div class="floating" id="saveBadge" title="Salvo somente neste navegador">● SALVO LOCALMENTE</div><div class="floating" id="modeBadge">FERRAMENTA <span>SELECIONAR</span></div><div class="floating" id="coordBadge">X 0 · Y 0 mm</div><div class="floating" id="solverBadge" title="Resolução global de restrições">◇ SOLUCIONADOR V9</div><div class="floating" id="jointBadge" aria-live="polite">◉ 0 JUNTA(S)</div><button class="floating geometry-badge" id="geometryBadge" title="Abrir análise de interferências">◇ VERIFICANDO GEOMETRIA</button></div>
-    <div class="stage-bottom"><button class="btn mini" id="quickSelect" title="Selecionar / testar (V)" aria-label="Selecionar / testar">↖ Selecionar</button><button class="btn mini" id="zoomIn" title="Aproximar">＋</button><button class="btn mini" id="zoomOut" title="Afastar">−</button><button class="btn mini" id="fitBtn" title="Enquadrar mecanismo">⊡ Enquadrar</button><button class="btn mini" id="svgBtn" title="Salvar desenho vetorial SVG">⤓ SVG</button></div>
+    <div class="stage-bottom"><button class="btn mini" id="quickSelect" title="Selecionar / testar (V)" aria-label="Selecionar / testar">↖ Selecionar</button><div class="clipboard-controls"><button class="btn mini" id="copySelBtn" title="Copiar seleção (Ctrl+C)" aria-label="Copiar peças selecionadas">⧉ <span>Copiar</span></button><button class="btn mini" id="pasteSelBtn" title="Colar peças copiadas (Ctrl+V)" aria-label="Colar peças copiadas">▤ <span>Colar</span></button><button class="btn mini" id="pasteLinkedBtn" title="Colar conectado a um pivô selecionado (Ctrl+Shift+V)" aria-label="Colar conjunto conectado ao pivô selecionado">⊕</button></div><button class="btn mini" id="zoomIn" title="Aproximar">＋</button><button class="btn mini" id="zoomOut" title="Afastar">−</button><button class="btn mini" id="fitBtn" title="Enquadrar mecanismo">⊡ Enquadrar</button><button class="btn mini" id="svgBtn" title="Salvar desenho vetorial SVG">⤓ SVG</button></div>
     <div class="orientation">PLANO XY · mm<br>Simulação cinemática, não estrutural</div>
     <div class="toast" id="toast"></div>
   </div>
@@ -80,7 +80,7 @@
   <div class="inspector-head"><div class="overline">Editor paramétrico</div><h2 id="inspectorTitle">Propriedades</h2><p id="inspectorSubtitle">Selecione um componente para modificar seus parâmetros.</p></div>
   <div id="properties"><div class="placeholder">Clique em um pivô, barra, roda ou cremalheira para editar suas propriedades.</div></div>
   <div class="status-box"><strong>KINÉTIKA V12 · Juntas universais e dimensões protegidas</strong><br>Núcleo numérico compartilhado para barras, articulações, guias, pinhões, cremalheiras e pantógrafos; alerta de vínculos incompatíveis. Não calcula torque, força, atrito real, flexão, colisões ou inércia.</div>
-  <div class="footer-note">Dica: <span class="kbd">Esc</span> cancela a operação · <span class="kbd">Espaço</span> inicia/pausa · <span class="kbd">Del</span> exclui seleção.</div>
+  <div class="footer-note">Atalhos: <span class="kbd">V</span> selecionar · <span class="kbd">Shift+clique</span> multisseleção · <span class="kbd">Ctrl+C</span> copiar · <span class="kbd">Ctrl+V</span> colar · <span class="kbd">Ctrl+Shift+V</span> colar conectado ao pivô escolhido · <span class="kbd">Ctrl+A</span> selecionar todas as peças.</div>
 </aside>
 </div>
 <div class="modal-back" id="examplesModal"><div class="modal"><div class="modal-top"><div><div class="overline">Biblioteca de movimentos</div><h2>Comece por uma cinemática</h2><p>Abra um mecanismo pronto, modifique barras e juntas, ou construa um do zero. Ao abrir um modelo, o projeto atual é substituído.</p></div><button class="btn mini" data-close="examplesModal">✕ Fechar</button></div><div class="templates">

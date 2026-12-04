@@ -334,3 +334,12 @@ button:disabled{opacity:.38;cursor:not-allowed;box-shadow:none!important;transfo
 #quickSelect{background:#264e44;border-color:#6ba991;color:#e1fff2;font-weight:750}
 #quickSelect:hover{background:#346254}
 @media(max-width:700px){#quickSelect{font-size:10px;min-width:47px;padding:6px 8px}}
+
+/* V22 · atalhos de duplicação à mão, sem abrir o painel lateral. */
+.clipboard-controls{display:flex;gap:4px;align-items:center;margin:0 4px;padding:0 5px;border-left:1px solid #5b79737a}
+.clipboard-controls .btn{min-width:32px;white-space:nowrap}
+#pasteLinkedBtn{background:#2f534a;border-color:#6c9689;color:#dcf6e9;font-weight:800}
+#pasteLinkedBtn:hover{background:#427466}
+.stage-bottom{max-width:calc(100% - 32px);flex-wrap:wrap}
+@media(max-width:940px){.clipboard-controls .btn span{display:none}.clipboard-controls{gap:2px;margin:0 1px;padding:0 3px}}
+@media(max-width:700px){.stage-bottom{right:6px;max-width:calc(100% - 14px);bottom:10px}.stage-bottom .btn{padding:6px;font-size:10px}.clipboard-controls .btn{padding:6px 8px;min-width:29px}}
