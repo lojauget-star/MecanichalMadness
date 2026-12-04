@@ -49,7 +49,23 @@ export function driveMechanism(model,request,options={}){
   }
  }
  if(!accepted){restore(model,original);return {ok:false,blocked:true,reason:'Limite geométrico ou mecanismo sem mobilidade nesta direção.',moved:0,remaining:desiredDist,limitReached:true,maxResidual:0}}
- const real=gear?{angle:gear.angle}:{x:pivot.x,y:pivot.y};
+ // O primeiro passo pode ser válido mas insuficiente (Newton parou antes de
+ // acompanhar a meta). Refinar a PARTIR da nova posição, até que o ponto
+ // físico pare de avançar. Não confundir resíduo baixo com arraste concluído.
+ const current=()=>gear?{angle:gear.angle}:{x:pivot.x,y:pivot.y};
+ const distanceToGoal=()=>gear?Math.abs(gear.angle-target.angle):hypot(pivot,target);
+ const passes=(model.nodes?.length||0)>55?2:(model.nodes?.length||0)>25?3:7;
+ let lastDistance=distanceToGoal();
+ for(let i=0;i<passes&&lastDistance>(gear?.025:1.5);i++){
+  const checkpoint=snap(model);
+  const next=attempt(target,.85,20);
+  if(!next.ok){restore(model,checkpoint);break}
+  const distance=distanceToGoal();
+  if(lastDistance-distance<.08){restore(model,checkpoint);break}
+  accepted=next;
+  lastDistance=distance;
+ }
+ const real=current();
  const moved=gear?Math.abs(real.angle-start.angle):hypot(start,real);
  const remaining=gear?Math.abs(real.angle-target.angle):hypot(real,target);
  return {ok:true,blocked:moved<.06&&remaining>1,reason:moved<.06?'O conjunto está restringido nesta direção.':'',moved,remaining,
