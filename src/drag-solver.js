@@ -26,6 +26,28 @@ export function driveMechanism(model,request,options={}){
  if(Object.values(target).some(n=>!Number.isFinite(n)))return {ok:false,blocked:true,reason:'Meta inválida.'};
  const desiredDist=gear?Math.abs(target.angle-start.angle):hypot(start,target);
  if(desiredDist<1e-6)return {ok:true,moved:0,remaining:0,limitReached:false,blocked:false,maxResidual:0};
+ // Para um pivô preso a uma barra com apoio fixo, a meta real é o ponto
+ // mais próximo na circunferência de raio igual ao comprimento travado.
+ // Para um cursor prismático, a meta deve permanecer dentro da guia.
+ // Assim o solver não precisa "esticar" a barra para seguir o mouse.
+ let achievable=target;
+ if(pivot?.slider){
+  const guide=pivot.slider,angle=guide.angle*Math.PI/180,ux=Math.cos(angle),uy=Math.sin(angle);
+  const displacement=(target.x-guide.ox)*ux+(target.y-guide.oy)*uy;
+  const q=Math.max(-guide.range/2,Math.min(guide.range/2,displacement));
+  achievable={x:guide.ox+q*ux,y:guide.oy+q*uy};
+ }else if(pivot){
+  const attached=(model.bars||[]).filter(b=>b.dimensionMode!=='draft'&&(b.a===pivot.id||b.b===pivot.id));
+  if(attached.length===1){
+   const b=attached[0],other=(model.nodes||[]).find(n=>n.id===(b.a===pivot.id?b.b:b.a));
+   if(other?.fixed){
+    const dx=target.x-other.x,dy=target.y-other.y,rr=Math.hypot(dx,dy);
+    const fallback=Math.atan2(pivot.y-other.y,pivot.x-other.x);
+    const ux=rr>1e-8?dx/rr:Math.cos(fallback),uy=rr>1e-8?dy/rr:Math.sin(fallback);
+    achievable={x:other.x+b.length*ux,y:other.y+b.length*uy};
+   }
+  }
+ }
  const original=snap(model),pins=options.pins||new Map(),weights=options.weights||[.65,.24];
  let accepted=null;
  const attempt=(t,weight,iterations=22)=>{
@@ -34,15 +56,15 @@ export function driveMechanism(model,request,options={}){
  };
  for(const weight of weights){
   restore(model,original);
-  const r=attempt(target,weight,28);
+  const r=attempt(achievable,weight,28);
   if(r.ok){accepted=r;break}
  }
  // Caso a meta salte para além do curso, aproximar gradualmente a partir da
  // última posição real, sem ficar revertendo a montagem em todos os eventos.
  if(!accepted){
   for(const fraction of [.6,.3,.12,.045]){
-   const partial=gear?{angle:start.angle+(target.angle-start.angle)*fraction}:
-    {x:start.x+(target.x-start.x)*fraction,y:start.y+(target.y-start.y)*fraction};
+   const partial=gear?{angle:start.angle+(achievable.angle-start.angle)*fraction}:
+    {x:start.x+(achievable.x-start.x)*fraction,y:start.y+(achievable.y-start.y)*fraction};
    restore(model,original);
    const r=attempt(partial,.45,28);
    if(r.ok){accepted=r;break}
@@ -53,12 +75,12 @@ export function driveMechanism(model,request,options={}){
  // acompanhar a meta). Refinar a PARTIR da nova posição, até que o ponto
  // físico pare de avançar. Não confundir resíduo baixo com arraste concluído.
  const current=()=>gear?{angle:gear.angle}:{x:pivot.x,y:pivot.y};
- const distanceToGoal=()=>gear?Math.abs(gear.angle-target.angle):hypot(pivot,target);
+ const distanceToGoal=()=>gear?Math.abs(gear.angle-achievable.angle):hypot(pivot,achievable);
  const passes=(model.nodes?.length||0)>55?2:(model.nodes?.length||0)>25?3:7;
  let lastDistance=distanceToGoal();
  for(let i=0;i<passes&&lastDistance>(gear?.025:1.5);i++){
   const checkpoint=snap(model);
-  const next=attempt(target,.85,20);
+  const next=attempt(achievable,.85,20);
   if(!next.ok){restore(model,checkpoint);break}
   const distance=distanceToGoal();
   if(lastDistance-distance<.08){restore(model,checkpoint);break}
